@@ -32,9 +32,8 @@
 #endif // ESP3DLIB_ENV
 
 //print=true job waiting for the SD (see handlePendingPrint)
-enum { OCTO_PRINT_IDLE = 0, OCTO_PRINT_WAIT_FREE, OCTO_PRINT_WAIT_OPEN };
+enum { OCTO_PRINT_IDLE = 0, OCTO_PRINT_WAIT_FREE, OCTO_PRINT_WAIT_START };
 static uint8_t octo_print_state = OCTO_PRINT_IDLE;
-static uint8_t octo_print_tries = 0;
 static uint32_t octo_print_start = 0, octo_print_time = 0;
 static String octo_print_path;
 
@@ -148,10 +147,9 @@ void HTTP_Server::handleOctoUpload ()
     _webserver->sendHeader("Cache-Control","no-cache");
     _webserver->send (201, "application/json", body.c_str());
     if (print) {
-        //not sent from here: handlePendingPrint() waits until the SD is free and the file really opens
+        //not sent from here: handlePendingPrint() waits until the SD is free
         octo_print_path = path;
         octo_print_state = OCTO_PRINT_WAIT_FREE;
-        octo_print_tries = 0;
         octo_print_start = octo_print_time = millis();
     }
 }
@@ -167,9 +165,9 @@ static void octoSendToMarlin(const String & cmd)
 }
 
 //Start the print requested with print=true, once the upload is over.
-//Right after the upload, the SD can still be taken by other web requests (they release
-//the card in Marlin), so M23 is only sent while the SD is free and M24 only when Marlin
-//really has the file open (if not, M23 is sent again, up to 3 times).
+//Right after the upload other web requests can still take the SD from Marlin (they release
+//the card), so "M23 <file>" and "M24" go out together, only when the SD is free and
+//settled. They are sent once: repeating M23 would stop a print that is just slow to start.
 void HTTP_Server::handlePendingPrint ()
 {
     if (octo_print_state == OCTO_PRINT_IDLE) {
@@ -181,38 +179,26 @@ void HTTP_Server::handlePendingPrint ()
 #else
     const bool sd_free = true;
 #endif
-    if (now - octo_print_start > 20000) {
-        octoEcho("[octoprint] print not started: SD busy");
-        octo_print_state = OCTO_PRINT_IDLE;
-        return;
-    }
     if (octo_print_state == OCTO_PRINT_WAIT_FREE) {
-        if (!sd_free) {
+        if (now - octo_print_start > 20000) {
+            octoEcho("[octoprint] print not started: the SD stayed busy for 20 s");
+            octo_print_state = OCTO_PRINT_IDLE;
+        } else if (!sd_free) {
             octo_print_time = now;
         } else if (now - octo_print_time >= 500) {
-            octoSendToMarlin("M23 " + octo_print_path + "\n");
-            octo_print_tries++;
-            octo_print_state = OCTO_PRINT_WAIT_OPEN;
+            octoSendToMarlin("M23 " + octo_print_path + "\nM24\n");
+            octo_print_state = OCTO_PRINT_WAIT_START;
             octo_print_time = now;
         }
     } else {
 #if defined(ESP3DLIB_ENV)
-        if (IS_SD_FILE_OPEN()) {
-            octoSendToMarlin("M24\n");
+        if (IS_SD_PRINTING()) {
             octo_print_state = OCTO_PRINT_IDLE;
         } else
 #endif
-            if (!sd_free) {
-                octo_print_state = OCTO_PRINT_WAIT_FREE;
-                octo_print_time = now;
-            } else if (now - octo_print_time > 2500) {
-                if (octo_print_tries < 3) {
-                    octo_print_state = OCTO_PRINT_WAIT_FREE;
-                    octo_print_time = now;
-                } else {
-                    octoEcho("[octoprint] print not started: Marlin could not open " + octo_print_path);
-                    octo_print_state = OCTO_PRINT_IDLE;
-                }
+            if (now - octo_print_time > 8000) {
+                octoEcho("[octoprint] print did not start: see the Marlin lines about " + octo_print_path);
+                octo_print_state = OCTO_PRINT_IDLE;
             }
     }
 }
