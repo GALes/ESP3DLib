@@ -349,7 +349,16 @@ void WebSocket_Server::flushTXbuffer(void)
         if ((_TXbufferSize > 0) && (_websocket_server->connectedClients() > 0 )) {
 
             if (_websocket_server) {
-                _websocket_server->broadcastBIN(_TXbuffer,_TXbufferSize);
+                // Send to each client in turn. A client that stopped reading makes
+                // its send fail after the TCP timeout: drop it so it can't stall
+                // every later send (same as ESP3DLib 2.x e96c683).
+                for (uint8_t num = 0; num < WEBSOCKETS_SERVER_CLIENT_MAX; num++) {
+                    if (_websocket_server->clientIsConnected(num)
+                        && !_websocket_server->sendBIN(num, (const uint8_t *)_TXbuffer, _TXbufferSize)) {
+                        log_esp3d("WS send failed, disconnect %d", num);
+                        _websocket_server->disconnect(num);
+                    }
+                }
                 log_esp3d("WS Broadcast bin port %d: %d bytes", port(), _TXbufferSize);
             }
             //refresh timout

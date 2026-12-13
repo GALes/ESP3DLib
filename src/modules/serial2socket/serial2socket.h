@@ -23,6 +23,8 @@
 #define _SERIAL_2_SOCKET_H_
 
 #include <Print.h>
+#include <freertos/FreeRTOS.h>
+#include <freertos/semphr.h>
 #define S2S_TXBUFFERSIZE 1200
 #define S2S_RXBUFFERSIZE 128
 #define S2S_FLUSHTIMEOUT 500
@@ -70,14 +72,27 @@ public:
     void pause(bool state=true);
     bool isPaused();
 private:
-    bool _started;
-    bool _paused;
-    uint32_t _lastflush;
+    void dispatch_tx();
+    volatile bool _started;
+    volatile bool _paused;
+    // TX: written by the host (Marlin's loop task), sent by the ESP3DLib task.
+    // write() only copies into _TXbuffer under _TXmutex. handle() moves the
+    // complete lines to _TXsendbuffer and dispatches them from the ESP3DLib task,
+    // so the host never waits on a network client.
+    StaticSemaphore_t _TXmutexBuffer;
+    SemaphoreHandle_t _TXmutex;
+    volatile uint32_t _lastflush;
+    volatile bool _flushrequested;
     uint8_t _TXbuffer[S2S_TXBUFFERSIZE];
-    uint16_t _TXbufferSize;
-    uint8_t _RXbuffer[S2S_RXBUFFERSIZE];
-    uint16_t _RXbufferSize;
-    uint16_t _RXbufferpos;
+    volatile uint16_t _TXbufferSize;
+    uint8_t _TXsendbuffer[S2S_TXBUFFERSIZE + 1];
+    // RX: single-consumer ring. push() (ESP3DLib side) only moves _RXhead,
+    // read() (host side) only moves _RXtail. Producers are serialized by _RXmutex.
+    StaticSemaphore_t _RXmutexBuffer;
+    SemaphoreHandle_t _RXmutex;
+    uint8_t _RXbuffer[S2S_RXBUFFERSIZE + 1];   // One slot stays empty to tell full from empty
+    volatile uint16_t _RXhead;
+    volatile uint16_t _RXtail;
 };
 
 
