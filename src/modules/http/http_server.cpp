@@ -48,6 +48,7 @@ bool HTTP_Server::_started = false;
 uint16_t HTTP_Server::_port = 0;
 WEBSERVER * HTTP_Server::_webserver = nullptr;
 uint8_t HTTP_Server::_upload_status = UPLOAD_STATUS_NONE;
+String HTTP_Server::_upload_name = "";
 
 
 void HTTP_Server::init_handlers()
@@ -73,6 +74,9 @@ void HTTP_Server::init_handlers()
     _webserver->on ("/sdfiles", HTTP_ANY, handleSDFileList, SDFileupload);
     //ESP3D 2.x name of the SD upload, used by OrcaSlicer and other slicers (form field "file")
     _webserver->on ("/upload_serial", HTTP_ANY, handleSDFileList, SDFileupload);
+    //OctoPrint API emulation: same upload handler (8 KB blocks), but it keeps the long file name
+    _webserver->on ("/api/version", HTTP_ANY, handleOctoVersion);
+    _webserver->on ("/api/files/local", HTTP_POST, handleOctoUpload, SDFileupload);
 #endif //SD_DEVICE
 #ifdef WEB_UPDATE_FEATURE
     //web update

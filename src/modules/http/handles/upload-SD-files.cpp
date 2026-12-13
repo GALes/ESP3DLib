@@ -92,12 +92,30 @@ void HTTP_Server::SDFileupload ()
                 }
                 ESP_SD::setState(ESP_SDCARD_BUSY );
 
-                if (upload_filename[0] != '/') {
+                _upload_name = "";
+                // OctoPrint API (/api/files/local): keep the long name, cleaned for FAT and Marlin's M23
+                const bool octo_upload = (_webserver->uri() == "/api/files/local");
+                if (octo_upload) {
+                    filename = octoSDName(upload.filename, _webserver->arg ("path"));
+                    //create the folder, if any
+                    int dpos = filename.indexOf('/', 1);
+                    while (dpos != -1) {
+                        String currentPath = filename.substring(0, dpos);
+                        if (!ESP_SD::exists (currentPath.c_str()) ) {
+                            if (!ESP_SD::mkdir (currentPath.c_str()) ) {
+                                pushError(ESP_ERROR_FILE_CREATION, "Failed to create path", 500);
+                                _upload_status=UPLOAD_STATUS_FAILED;
+                                break;
+                            }
+                        }
+                        dpos = filename.indexOf('/', dpos + 1);
+                    }
+                } else if (upload_filename[0] != '/') {
                     filename = "/" + upload_filename;
                 } else {
                     filename = upload.filename;
                 }
-                if (_webserver->hasArg ("rpath") ) {
+                if (!octo_upload && _webserver->hasArg ("rpath") ) {
                     upload_filename = _webserver->arg ("rpath") + filename;
                     if (upload_filename[0] != '/') {
                         filename = "/" + upload_filename;
@@ -228,6 +246,9 @@ void HTTP_Server::SDFileupload ()
                             _upload_status = UPLOAD_STATUS_FAILED;
                             pushError(ESP_ERROR_SIZE, "File upload failed");
                         }
+                    }
+                    if (_upload_status == UPLOAD_STATUS_SUCCESSFUL) {
+                        _upload_name = filename;
                     }
                     if (_upload_status == UPLOAD_STATUS_ONGOING) {
                         _upload_status = UPLOAD_STATUS_SUCCESSFUL;

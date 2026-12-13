@@ -63,6 +63,8 @@ private:
     static WEBSERVER * _webserver;
     static uint16_t _port;
     static uint8_t _upload_status;
+    //SD path of the last upload that finished OK (used by the OctoPrint API to start the print)
+    static String _upload_name;
     static const char * getContentType (const char * filename);
     static const char * get_Splited_Value(String data, char separator, int index);
 #ifdef SSDP_FEATURE
@@ -91,6 +93,10 @@ private:
 #ifdef SD_DEVICE
     static void SDFileupload ();
     static void handleSDFileList ();
+    //OctoPrint API emulation (OrcaSlicer/PrusaSlicer "OctoPrint" host): long file names on the SD
+    static void handleOctoVersion ();
+    static void handleOctoUpload ();
+    static String octoSDName (const String & raw_name, const String & raw_dir);
     static bool StreamSDFile(const char* filename, const char * contentType);
 #endif //SD_DEVICE
 #if COMMUNICATION_PROTOCOL == MKS_SERIAL
