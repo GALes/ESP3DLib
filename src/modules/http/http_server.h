@@ -96,6 +96,7 @@ private:
     //OctoPrint API emulation (OrcaSlicer/PrusaSlicer "OctoPrint" host): long file names on the SD
     static void handleOctoVersion ();
     static void handleOctoUpload ();
+    static void handlePendingPrint ();
     static String octoSDName (const String & raw_name, const String & raw_dir);
     static bool StreamSDFile(const char* filename, const char * contentType);
 #endif //SD_DEVICE

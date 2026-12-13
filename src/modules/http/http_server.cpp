@@ -283,6 +283,9 @@ void HTTP_Server::handle()
 #ifdef DISABLE_WDT_CORE_0
             enableCore0WDT();
 #endif //DISABLE_WDT_CORE_0
+#ifdef SD_DEVICE
+            handlePendingPrint();
+#endif //SD_DEVICE
         }
     }
 }

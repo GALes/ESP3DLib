@@ -32,6 +32,7 @@
 #include "../../filesystem/esp_sd.h"
 #endif //SD_DEVICE
 #include "../favicon.h"
+#include "../../../core/esp3doutput.h"
 
 #if defined(ESP3DLIB_ENV) && COMMUNICATION_PROTOCOL == SOCKET_SERIAL
 #include "../../serial2socket/serial2socket.h"
@@ -45,6 +46,14 @@ void HTTP_Server:: handle_not_found()
         return;
     }
     String path = _webserver->urlDecode(_webserver->uri());
+    //Unknown API call from a slicer or host (OctoPrint style): never touch the SD for it,
+    //it would take the card from Marlin (e.g. right after an upload with print=true)
+    if (path.startsWith("/api/")) {
+        ESP3DOutput apiout(ESP_ECHO_SERIAL_CLIENT);
+        apiout.printMSG((String("[http] unknown API call ") + path).c_str());
+        _webserver->send (404, "application/json", "{\"error\":\"Not found\"}");
+        return;
+    }
     String contentType =  getContentType(path.c_str());
     String pathWithGz = path + ".gz";
     log_esp3d("URI: %s", path.c_str());

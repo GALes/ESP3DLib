@@ -25,7 +25,18 @@
 #include <ESP8266WebServer.h>
 #endif //ARDUINO_ARCH_ESP8266
 #include "../../authentication/authentication_service.h"
+#include "../../filesystem/esp_sd.h"
 #include "../../../core/esp3doutput.h"
+#if defined(ESP3DLIB_ENV)
+#include "../../../include/Marlin/cardreader.h"
+#endif // ESP3DLIB_ENV
+
+//print=true job waiting for the SD (see handlePendingPrint)
+enum { OCTO_PRINT_IDLE = 0, OCTO_PRINT_WAIT_FREE, OCTO_PRINT_WAIT_OPEN };
+static uint8_t octo_print_state = OCTO_PRINT_IDLE;
+static uint8_t octo_print_tries = 0;
+static uint32_t octo_print_start = 0, octo_print_time = 0;
+static String octo_print_path;
 
 // Longest "M23 <path>" Marlin accepts is MAX_CMD_SIZE-1 = 95 characters
 #define OCTO_MAX_PATH 91
@@ -130,14 +141,78 @@ void HTTP_Server::handleOctoUpload ()
     _webserver->sendHeader("Cache-Control","no-cache");
     _webserver->send (201, "application/json", body.c_str());
     if (print) {
-        //same sequence as the web UI "print" button; the name has no ';' nor spaces
-        String cmd = "M21\nM23 " + path + "\nM24\n";
+        //not sent from here: handlePendingPrint() waits until the SD is free and the file really opens
+        octo_print_path = path;
+        octo_print_state = OCTO_PRINT_WAIT_FREE;
+        octo_print_tries = 0;
+        octo_print_start = octo_print_time = millis();
+    }
+}
+
+static void octoSendToMarlin(const String & cmd)
+{
 #if COMMUNICATION_PROTOCOL == SOCKET_SERIAL
-        ESP3DOutput outputOnly(ESP_SOCKET_SERIAL_CLIENT);
+    ESP3DOutput outputOnly(ESP_SOCKET_SERIAL_CLIENT);
 #else
-        ESP3DOutput outputOnly(ESP_SERIAL_CLIENT);
+    ESP3DOutput outputOnly(ESP_SERIAL_CLIENT);
 #endif //COMMUNICATION_PROTOCOL == SOCKET_SERIAL
-        outputOnly.write((const uint8_t *)cmd.c_str(), cmd.length());
+    outputOnly.write((const uint8_t *)cmd.c_str(), cmd.length());
+}
+
+static void octoEcho(const String & msg)
+{
+    ESP3DOutput out(ESP_ECHO_SERIAL_CLIENT);
+    out.printMSG(msg.c_str());
+}
+
+//Start the print requested with print=true, once the upload is over.
+//Right after the upload, the SD can still be taken by other web requests (they release
+//the card in Marlin), so M23 is only sent while the SD is free and M24 only when Marlin
+//really has the file open (if not, M23 is sent again, up to 3 times).
+void HTTP_Server::handlePendingPrint ()
+{
+    if (octo_print_state == OCTO_PRINT_IDLE) {
+        return;
+    }
+    const uint32_t now = millis();
+#if defined(ESP3DLIB_ENV) && SD_DEVICE_CONNECTION == ESP_SHARED_SD
+    const bool sd_free = !ESP_SD::isEnabled() && card.isMounted();
+#else
+    const bool sd_free = true;
+#endif
+    if (now - octo_print_start > 20000) {
+        octoEcho("[octoprint] print not started: SD busy");
+        octo_print_state = OCTO_PRINT_IDLE;
+        return;
+    }
+    if (octo_print_state == OCTO_PRINT_WAIT_FREE) {
+        if (!sd_free) {
+            octo_print_time = now;
+        } else if (now - octo_print_time >= 500) {
+            octoSendToMarlin("M23 " + octo_print_path + "\n");
+            octo_print_tries++;
+            octo_print_state = OCTO_PRINT_WAIT_OPEN;
+            octo_print_time = now;
+        }
+    } else {
+#if defined(ESP3DLIB_ENV)
+        if (IS_SD_FILE_OPEN()) {
+            octoSendToMarlin("M24\n");
+            octo_print_state = OCTO_PRINT_IDLE;
+        } else
+#endif
+            if (!sd_free) {
+                octo_print_state = OCTO_PRINT_WAIT_FREE;
+                octo_print_time = now;
+            } else if (now - octo_print_time > 2500) {
+                if (octo_print_tries < 3) {
+                    octo_print_state = OCTO_PRINT_WAIT_FREE;
+                    octo_print_time = now;
+                } else {
+                    octoEcho("[octoprint] print not started: Marlin could not open " + octo_print_path);
+                    octo_print_state = OCTO_PRINT_IDLE;
+                }
+            }
     }
 }
 
