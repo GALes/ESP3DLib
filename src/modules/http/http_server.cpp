@@ -71,6 +71,8 @@ void HTTP_Server::init_handlers()
 #ifdef SD_DEVICE
     //SD
     _webserver->on ("/sdfiles", HTTP_ANY, handleSDFileList, SDFileupload);
+    //ESP3D 2.x name of the SD upload, used by OrcaSlicer and other slicers (form field "file")
+    _webserver->on ("/upload_serial", HTTP_ANY, handleSDFileList, SDFileupload);
 #endif //SD_DEVICE
 #ifdef WEB_UPDATE_FEATURE
     //web update

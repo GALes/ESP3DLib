@@ -52,8 +52,10 @@ void HTTP_Server::handle_web_command ()
     }
     //log_esp3d("Authentication = %d", auth_level);
     String cmd = "";
-    if (_webserver->hasArg ("cmd")) {
-        cmd = _webserver->arg ("cmd");
+    // ESP3D 2.x clients (OrcaSlicer, PrusaSlicer, Cura plugins) send the command as "plain" or "commandText"
+    const char * cmd_arg = _webserver->hasArg ("cmd") ? "cmd" : (_webserver->hasArg ("plain") ? "plain" : (_webserver->hasArg ("commandText") ? "commandText" : nullptr));
+    if (cmd_arg) {
+        cmd = _webserver->arg (cmd_arg);
         ESP3DOutput  output(_webserver);
         if(!cmd.endsWith("\n")) {
             if (Settings_ESP3D::GetFirmwareTarget() == GRBL) {
