@@ -199,6 +199,12 @@ void HTTP_Server::handleSDFileList ()
                 }
                 sub.close();
                 sub = f.openNextFile();
+                // SdFat can fail to open one entry (and still moves on to the next one).
+                // Without a retry the list would end there. At the real end of the
+                // directory these extra calls return at once.
+                for (uint8_t retry = 0; !sub && retry < 4; retry++) {
+                    sub = f.openNextFile();
+                }
             }
             f.close();
         } else {

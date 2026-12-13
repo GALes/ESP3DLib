@@ -36,6 +36,7 @@
 #include "../../serial2socket/serial2socket.h"
 #endif // ESP3DLIB_ENV && COMMUNICATION_PROTOCOL == SOCKET_SERIAL
 #include "../../websocket/websocket_server.h"
+#include "../../../core/esp3doutput.h"
 
 //SD files uploader handle
 void HTTP_Server::SDFileupload ()
@@ -49,6 +50,8 @@ void HTTP_Server::SDFileupload ()
     level_authenticate_type auth_level= AuthenticationService::authenticated_level();
     static String filename;
     static ESP_SDFile fsUploadFile;
+    // Where the upload time goes: SD writes vs everything else (network, parsing)
+    static uint32_t prof_start, prof_write_us, prof_bytes, prof_chunks;
     //Guest cannot upload - only admin
     if (auth_level == LEVEL_GUEST) {
         pushError(ESP_ERROR_AUTHENTICATION, "Upload rejected", 401);
@@ -63,6 +66,10 @@ void HTTP_Server::SDFileupload ()
             //Upload start
             if (upload.status == UPLOAD_FILE_START) {
                 last_WS_update = millis();
+                prof_start = millis();
+                prof_write_us = 0;
+                prof_bytes = 0;
+                prof_chunks = 0;
 #ifdef ESP_BENCHMARK_FEATURE
                 bench_start = millis();
                 bench_transfered = 0;
@@ -176,7 +183,11 @@ void HTTP_Server::SDFileupload ()
                         last_WS_update = millis();
                     }
                     //no error so write post date
+                    const uint32_t t_write = micros();
                     int writeddatanb=fsUploadFile.write(upload.buf, upload.currentSize);
+                    prof_write_us += micros() - t_write;
+                    prof_bytes += upload.currentSize;
+                    prof_chunks++;
                     if(upload.currentSize != (size_t)writeddatanb) {
                         //we have a problem set flag UPLOAD_STATUS_FAILED
                         log_esp3d("File write failed du to mismatch size %d vs %d", writeddatanb, upload.currentSize);
@@ -195,7 +206,15 @@ void HTTP_Server::SDFileupload ()
                 //check if file is still open
                 if(fsUploadFile) {
                     //close it
+                    const uint32_t t_close = micros();
                     fsUploadFile.close();
+                    prof_write_us += micros() - t_close;
+                    {
+                        const uint32_t total_ms = millis() - prof_start;
+                        String msg = "[upload] " + String(prof_bytes) + " B in " + String(total_ms) + " ms, SD write+close " + String(prof_write_us / 1000) + " ms, chunks " + String(prof_chunks) + ", avg " + String(prof_chunks ? prof_bytes / prof_chunks : 0) + " B";
+                        ESP3DOutput profout(ESP_ECHO_SERIAL_CLIENT);
+                        profout.printMSG(msg.c_str());
+                    }
 #ifdef ESP_BENCHMARK_FEATURE
                     benchMark("SD upload", bench_start, millis(), bench_transfered);
 #endif//ESP_BENCHMARK_FEATURE
