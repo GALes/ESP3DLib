@@ -38,6 +38,12 @@ static uint8_t octo_print_tries = 0;
 static uint32_t octo_print_start = 0, octo_print_time = 0;
 static String octo_print_path;
 
+static void octoEcho(const String & msg)
+{
+    ESP3DOutput out(ESP_ECHO_SERIAL_CLIENT);
+    out.printMSG(msg.c_str());
+}
+
 // Longest "M23 <path>" Marlin accepts is MAX_CMD_SIZE-1 = 95 characters
 #define OCTO_MAX_PATH 91
 
@@ -129,6 +135,7 @@ void HTTP_Server::handleOctoUpload ()
     if (_upload_status != UPLOAD_STATUS_SUCCESSFUL || _upload_name.length() == 0) {
         _upload_status = UPLOAD_STATUS_NONE;
         _upload_name = "";
+        octoEcho("[octoprint] upload failed (see the [web] error line above)");
         _webserver->send (500, "application/json", "{\"error\":\"Upload failed\"}");
         return;
     }
@@ -157,12 +164,6 @@ static void octoSendToMarlin(const String & cmd)
     ESP3DOutput outputOnly(ESP_SERIAL_CLIENT);
 #endif //COMMUNICATION_PROTOCOL == SOCKET_SERIAL
     outputOnly.write((const uint8_t *)cmd.c_str(), cmd.length());
-}
-
-static void octoEcho(const String & msg)
-{
-    ESP3DOutput out(ESP_ECHO_SERIAL_CLIENT);
-    out.printMSG(msg.c_str());
 }
 
 //Start the print requested with print=true, once the upload is over.

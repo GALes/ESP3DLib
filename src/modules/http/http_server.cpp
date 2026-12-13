@@ -36,6 +36,7 @@
 #include "../../core/settings_esp3d.h"
 #include "../filesystem/esp_filesystem.h"
 #include "../websocket/websocket_server.h"
+#include "../../core/esp3doutput.h"
 #if defined(SD_DEVICE)
 #include "../filesystem/esp_sd.h"
 
@@ -192,6 +193,11 @@ bool HTTP_Server::StreamSDFile(const char* filename, const char * contentType)
 void HTTP_Server::pushError(int code, const char * st, uint16_t web_error, uint16_t timeout)
 {
     log_esp3d("%s:%d",st,web_error);
+    if (st) {
+        //also show the real error on the printer's terminal, not only on the web UI
+        ESP3DOutput errout(ESP_ECHO_SERIAL_CLIENT);
+        errout.printMSG((String("[web] error ") + String(code) + ": " + st).c_str());
+    }
     if (websocket_terminal_server.started() && st) {
         String s = "ERROR:" + String(code) + ":";
         s+=st;
